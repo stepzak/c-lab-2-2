@@ -28,6 +28,7 @@ typedef enum {
     void destroy_vector_##P(Vector_##P* vec, bool free_data); \
     VectorStatus copy_vector_##P(Vector_##P* dest, const Vector_##P* src, bool deep); \
     VectorStatus get_vector_##P(Vector_##P* vec, size_t i, T* res); \
+    VectorStatus get_vector_pointer_##P(Vector_##P* vec, size_t i, T** res);
 
 #define IMPL_VECTOR(P, T) \
     Vector_##P* init_vector_##P(size_t capacity) { \
@@ -85,11 +86,18 @@ typedef enum {
    } \
    \
    VectorStatus get_vector_##P(Vector_##P* vec, size_t i, T* res) { \
-        if (vec == NULL) return VECTOR_NULL; \
+        if (unlikely(vec == NULL || res == NULL)) return VECTOR_NULL; \
         if (vec->len<=i) return VECTOR_INDEX_OUT_OF_BOUNDS; \
-        if (res == NULL) return VECTOR_NULL; \
         *res = vec->data[i]; \
         return VECTOR_OK; \
    } \
+   \
+    VectorStatus get_vector_pointer_##P(Vector_##P* vec, size_t i, T** res) { \
+        if (unlikely(vec == NULL || res == NULL)) return VECTOR_NULL; \
+        if (vec->len<=i) return VECTOR_INDEX_OUT_OF_BOUNDS; \
+        *res = &vec->data[i]; \
+        return VECTOR_OK; \
+    } \
+
 
 #endif //VECTOR_H

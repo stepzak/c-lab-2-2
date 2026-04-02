@@ -16,4 +16,7 @@ add_executable(c_lab_sorts src/main.c
         src/vector_item.c
         include/item.h
         src/item.c
-        include/table.h)
+        include/table.h
+        src/table.c
+        include/helpers.h
+        src/helpers.c)
