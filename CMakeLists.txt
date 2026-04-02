@@ -3,4 +3,17 @@ project(c_lab_sorts C)
 
 set(CMAKE_C_STANDARD 23)
 
-add_executable(c_lab_sorts main.c)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(c_lab_sorts src/main.c
+        src/bisort.c
+        include/bisort.h
+        include/vector.h
+        include/likely_unlikely.h
+        include/vector_item.h
+        src/vector_item.c
+        include/item.h
+        src/item.c
+        include/table.h)
