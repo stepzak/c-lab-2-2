@@ -1,12 +1,14 @@
 #include "../include/table.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 
 #include "../include/bisort.h"
 #include "../include/helpers.h"
 
-Table *table_init(size_t initial_capacity) {
+Table* table_init(size_t initial_capacity) {
     Table *table = malloc(sizeof(Table));
     if (unlikely(!table)) {
         return NULL;
@@ -36,37 +38,59 @@ TableStatus table_insert(Table *table, const char *key, int value) {
     return TABLE_OK;
 }
 
-TableStatus table_update(Table *table, const char *key, int value) {
-    if (unlikely(!table || !key)) return TABLE_NULL;
-    Item *old = table_find(table, key);
-    if (unlikely(!old)) return TABLE_NOT_FOUND;
-    old->value = value;
-    return TABLE_OK;
-}
 
-TableStatus table_upsert(Table *table, const char *key, int value) {
-    if (unlikely(!table || !key)) return TABLE_NULL;
-    Item *old = table_find(table, key);
-    if (!old) return table_insert(table, key, value);
-    return table_update(table, key, value);
-}
-
-Item* table_find(Table* table, const char* key) {
+Vector_Item* table_find(Table* table, const char* key) {
     if (unlikely(!table || !key)) return NULL;
+    Vector_Item* result = init_vector_Item(2);
+    if (unlikely(!result)) return NULL;
+
     if (!table_is_sorted(table)) {
-        fprintf(stderr, "\nWarning: table not sorted, using linear search\n");
+        fprintf(stderr, "table is not sorted, using linear search\n");
         for (size_t i = 0; i < table_size(table); i++) {
-            Item *item;
-            get_vector_pointer_Item(table->data, i, &item);
-            if (strcmp(item->key, key) == 0) {
-                return item;
+            Item* item;
+            if (get_vector_pointer_Item(table->data, i, &item) == VECTOR_OK) {
+                if (strcmp(item->key, key) == 0) {
+                    if (push_vector_Item(result, *item) != VECTOR_OK) {
+                        destroy_vector_Item(result, true);
+                        return NULL;
+                    }
+                }
             }
         }
-        return NULL;
+
+        return result->len > 0 ? result : (destroy_vector_Item(result, true), NULL);
     }
     char *key_ptr = (char *) key;
-    return bsearch(&key_ptr, table->data->data,
+    Item* found = bsearch(&key_ptr, table->data->data,
                    table_size(table), sizeof(Item), item_compare_key);
+    if (unlikely(!found)) {
+        destroy_vector_Item(result, false);
+        return NULL;
+    }
+
+    Item* left = found;
+    while (left > table->data->data) {
+        Item* prev = left - 1;
+        if (strcmp(prev->key, key) != 0) break;
+        left = prev;
+    }
+
+    Item* right = found;
+    Item* end = table->data->data + table_size(table);
+    while (right < end - 1) {
+        Item* next = right + 1;
+        if (strcmp(next->key, key) != 0) break;
+        right = next;
+    }
+
+    for (Item* curr = left; curr <= right; curr++) {
+        if (push_vector_Item(result, *curr) != VECTOR_OK) {
+            destroy_vector_Item(result, true);
+            return NULL;
+        }
+    }
+
+    return result;
 }
 
 TableStatus table_sort(Table *table) {
@@ -77,64 +101,73 @@ TableStatus table_sort(Table *table) {
     return TABLE_OK;
 }
 
-TableStatus table_load_from_file(Table *table, const char *filename) {
-    if (unlikely(!table || !filename)) return TABLE_NULL;
-    if (table_size(table) > 0) return TABLE_NULL;
+TableLoadFileResult table_load_from_file(Table *table, const char *filename) {
+    if (unlikely(!table || !filename)) return (TableLoadFileResult) {.loaded = 0, .status = TABLE_NULL};
     FILE *file = fopen(filename, "r");
-    if (unlikely(!file)) return TABLE_ALLOC_FAILED;
+    if (unlikely(!file)) return (TableLoadFileResult) {.loaded = 0, .status = TABLE_NULL};
 
     char buffer[1024];
     char *key = NULL;
     size_t line_num = 0;
-    TableStatus status = TABLE_OK;
+    TableLoadFileResult res = (TableLoadFileResult) {.status = TABLE_OK, .loaded = 0};
     while (fgets(buffer, sizeof(buffer), file)) {
         char *line = trim(buffer);
         if (strlen(line) == 0) continue;
         if (line_num == 0) {
             key = strdup(trim(line));
             if (!key) {
-                status = TABLE_ALLOC_FAILED;
+                res.status =  TABLE_ALLOC_FAILED;
                 break;
             }
         } else {
             if (!key) {
-                status = TABLE_NULL;
-                break;
-            }
-            int val;
-            if (sscanf(line, "%d", &val) != 1) {
-                free(key);
-                status = TABLE_NULL;
+                res.status = TABLE_NULL;
                 break;
             }
 
-            if (table_insert(table, key, val) != TABLE_OK) {
+            char* endptr;
+            errno = 0;
+            long val = strtol(line, &endptr, 10);
+            if (errno != 0 || endptr == line || *endptr != '\0') {
                 free(key);
-                status = TABLE_NOT_FOUND;
+                res.status = TABLE_NULL;
+                break;
+            }
+
+            if (val < INT_MIN || val > INT_MAX) {
+                free(key);
+                res.status = TABLE_NULL;
+                break;
+            }
+
+            if (table_insert(table, key, (int) val) != TABLE_OK) {
+                free(key);
+                res.status = TABLE_NOT_FOUND;
                 break;
             }
             free(key);
             key = NULL;
+            res.loaded += 1;
         }
         line_num = 1 - line_num;
     }
 
-    if (status == TABLE_OK && key != NULL) {
-        fprintf(stderr, "\nError: key '%s' has no value\n", key);
+    if (res.status == TABLE_OK && key != NULL) {
+        fprintf(stderr, "Error: key '%s' has no value\n", key);
         free(key);
-        status = TABLE_NULL;
+        res.status = TABLE_NULL;
     }
 
     fclose(file);
-    return status;
+    return res;
 }
 
 
-TableStatus table_load_keys_interactive(Table* table, const char* filename) {
-    if (!table || !filename) return TABLE_NULL;
+TableLoadFileResult table_load_keys_interactive(Table* table, const char* filename) {
+    if (!table || !filename) return (TableLoadFileResult) {.loaded = 0, .status = TABLE_NULL};
 
     FILE* f = fopen(filename, "r");
-    if (!f) return TABLE_ALLOC_FAILED;
+    if (!f) return (TableLoadFileResult) {.loaded = 0, .status = TABLE_NULL};
 
     char buffer[1024];
     size_t loaded = 0;
@@ -150,22 +183,22 @@ TableStatus table_load_keys_interactive(Table* table, const char* filename) {
 
         char val_buf[256];
         if (!fgets(val_buf, sizeof(val_buf), stdin)) {
-            fclose(f); return TABLE_NULL;
+            fclose(f); return (TableLoadFileResult) {.loaded = loaded, .status = TABLE_NULL};
         }
 
         int value;
         if (sscanf(val_buf, "%d", &value) != 1) {
-            fclose(f); return TABLE_NULL;
+            fclose(f); return (TableLoadFileResult) {.loaded = loaded, .status = TABLE_NULL};
         }
 
         if (table_insert(table, key, value) != TABLE_OK) {
-            fclose(f); return TABLE_ALLOC_FAILED;
+            fclose(f); return (TableLoadFileResult) {.loaded = loaded, .status = TABLE_NULL};
         }
         loaded++;
     }
 
     fclose(f);
-    return TABLE_OK;
+    return (TableLoadFileResult) {.loaded = loaded, .status = TABLE_OK};
 }
 
 size_t table_size(const Table* table) {

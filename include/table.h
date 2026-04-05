@@ -18,14 +18,17 @@ typedef enum TableStatus {
     TABLE_NOT_FOUND,
 } TableStatus;
 
+typedef struct TableLoadFileResult {
+    size_t loaded;
+    TableStatus status;
+} TableLoadFileResult;
+
 Table* table_init(size_t initial_capacity);
 TableStatus table_insert(Table* table, const char* key, int value);
-TableStatus table_update(Table* table, const char* key, int value);
-TableStatus table_upsert(Table* table, const char* key, int value);
-Item* table_find(Table* table, const char* key);
+Vector_Item* table_find(Table* table, const char* key);
 TableStatus table_sort(Table* table);
-TableStatus table_load_from_file(Table* table, const char* filename);
-TableStatus table_load_keys_interactive(Table* table, const char* filename);
+TableLoadFileResult table_load_from_file(Table* table, const char* filename);
+TableLoadFileResult table_load_keys_interactive(Table* table, const char* filename);
 void table_destroy(Table* table);
 
 size_t table_size(const Table* table);

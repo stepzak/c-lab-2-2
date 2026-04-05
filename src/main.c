@@ -1,3 +1,5 @@
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include "../include/table.h"
@@ -9,8 +11,8 @@ void print_help() {
     printf("exit - ... \n");
     printf("load <file> - loads table(1st line: key, 2nd line: value, 3rd value: key, ...) from a file\n");
     printf("load-keys <file> - load keys from a file and enter their values interactively\n");
-    printf("set <key> <value> - set key with value\n");
-    printf("find <key> - find value by key\n");
+    printf("add <key> <value> - add key with value\n");
+    printf("get <key> - find value by key\n");
     printf("sort - sort the table\n");
     printf("clear - clears the table\n");
     printf("print - print the table\n\n");
@@ -21,11 +23,11 @@ static void cmd_load(Table *table, const char *args) {
         printf("Usage: load <file>\n");
         return;
     }
-    TableStatus res = table_load_from_file(table, args);
-    if (res == TABLE_OK) {
-        printf("Loaded %zu pairs from '%s'\n", table_size(table), args);
+    TableLoadFileResult res = table_load_from_file(table, args);
+    if (res.status == TABLE_OK) {
+        printf("Loaded %zu pairs from '%s'\n", res.loaded, args);
     } else {
-        fprintf(stderr, "Err: error loading file, code: %d)\n", res);
+        fprintf(stderr, "Err: error loading file, code: %d)\n", res.status);
     }
 }
 
@@ -34,17 +36,17 @@ static void cmd_load_keys(Table *table, const char *args) {
         printf("Usage: load-keys <file>\n");
         return;
     }
-    TableStatus res = table_load_keys_interactive(table, args);
-    if (res == TABLE_OK) {
-        printf("Loaded %zu pairs from '%s'\n", table_size(table), args);
+    TableLoadFileResult res = table_load_keys_interactive(table, args);
+    if (res.status == TABLE_OK) {
+        printf("Loaded %zu pairs from '%s'\n", res.loaded, args);
     } else {
-        fprintf(stderr, "Err: error loading file, code: %d)\n", res);
+        fprintf(stderr, "Err: error loading file, code: %d)\n", res.status);
     }
 }
 
-static void cmd_set(Table* table, const char* args) {
+static void cmd_add(Table* table, const char* args) {
     if (!args) {
-        printf("Usage: set <key> <value>\n");
+        printf("Usage: add <key> <value>\n");
         return;
     }
 
@@ -58,19 +60,30 @@ static void cmd_set(Table* table, const char* args) {
     char* value_str = strchr(key, ' ');
 
     if (!value_str) {
-        printf("Usage: set <key> <value>\n");
+        printf("Usage: add <key> <value>\n");
         free(arg_copy);
         return;
     }
 
     *value_str = '\0';
     value_str = trim(value_str + 1);
-
-    int value = atoi(value_str);
-    TableStatus res = table_upsert(table, key, value);
+    errno = 0;
+    char* endptr;
+    long value = strtol(value_str, &endptr, 10);
+    if (errno == ERANGE || INT_MAX < value || value < INT_MIN) {
+        printf("Invalid number(must be between %d and %d\n", INT_MIN, INT_MAX);
+        free(key);
+        return;
+    }
+    if (*endptr != '\0') {
+        printf("Usage: add <key> <value>\n");
+        free(key);
+        return;
+    }
+    TableStatus res = table_insert(table, key, (int) value);
 
     if (res == TABLE_OK) {
-        printf("Set: %s = %d\n", key, value);
+        printf("Set: %s = %d\n", key, (int) value);
     } else {
         fprintf(stderr, "Err: %d\n", res);
     }
@@ -84,10 +97,15 @@ static void cmd_find(const Table* table, const char* args) {
         return;
     }
 
-    Item* result = table_find((Table*)table, args);
+    Vector_Item* result = table_find((Table*)table, args);
 
     if (result) {
-        printf("%d\n", result->value);
+        for (size_t i = 0; i < result->len; i++) {
+            Item item;
+            get_vector_Item(result, i, &item);
+            printf("[%zu] %s -> %d\n", i+1, item.key, item.value);
+        }
+        destroy_vector_Item(result, false);
     } else {
         printf("Segfault\n");
     }
@@ -138,8 +156,8 @@ static int execute_command(Table* table, char* input) {
         return 0;
     }
 
-    if (strcmp(cmd, "set") == 0) {
-        cmd_set(table, args);
+    if (strcmp(cmd, "add") == 0) {
+        cmd_add(table, args);
         return 0;
     }
 
@@ -173,11 +191,11 @@ static int execute_command(Table* table, char* input) {
 
 int main(void) {
     Table* table = table_init(8);
-    if (!table) {
+    if (unlikely(!table)) {
         fprintf(stderr, "Are you running this on a potato?");
         return 1;
     }
-
+    printf("Help\n");
     char buffer[4096];
     int exit_flag = 0;
 

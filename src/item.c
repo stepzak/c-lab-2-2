@@ -25,14 +25,14 @@ ItemStatus item_copy(Item* dest, const Item* src) {
     return ITEM_OK;
 }
 
-int item_compare(const void* a, const void* b) {
+inline int item_compare(const void* a, const void* b) {
     const Item* ia = a;
     const Item* ib = b;
     if (unlikely(ia->key == NULL || ib->key == NULL)) return 0; //UB D:
     return strcmp(ia->key, ib->key);
 }
 
-int item_compare_key(const void* key_ptr, const void* item_ptr) {
+inline int item_compare_key(const void* key_ptr, const void* item_ptr) {
     const char* key = *(const char**)key_ptr;
     const Item* item = item_ptr;
     if (unlikely(key == NULL || item->key == NULL)) return 0; //UB D:

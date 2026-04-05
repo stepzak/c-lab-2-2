@@ -7,6 +7,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
+set(CMAKE_C_FLAGS_RELEASE "-O3 -flto -march=native")
+
 add_executable(c_lab_sorts src/main.c
         src/bisort.c
         include/bisort.h
