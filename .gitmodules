@@ -1,0 +1,3 @@
+[submodule "external/c_cli_lib"]
+	path = external/c_cli_lib
+	url = https://github.com/stepzak/c_cli_lib.git

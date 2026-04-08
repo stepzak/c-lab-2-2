@@ -1,28 +1,42 @@
 #include <errno.h>
-#include <limits.h>
 #include <stdio.h>
-#include <string.h>
+#include <cli/cli.h>
 #include "../include/table.h"
-#include "../include/helpers.h"
+#define UNUSED(x) (void)(x)
 
-void print_help() {
-    printf("Usage:\n");
-    printf("help - ...\n");
-    printf("exit - ... \n");
-    printf("load <file> - loads table(1st line: key, 2nd line: value, 3rd value: key, ...) from a file\n");
-    printf("load-keys <file> - load keys from a file and enter their values interactively\n");
-    printf("add <key> <value> - add key with value\n");
-    printf("get <key> - find value by key\n");
-    printf("sort - sort the table\n");
-    printf("clear - clears the table\n");
-    printf("print - print the table\n\n");
+void handle_help(cli_app_t *app, cli_result_t *result) {
+    UNUSED(result);
+    printf("Example help command\n");
+    for (size_t i = 0; i < app->cmds_count; i++) {
+        cli_cmd_t cmd = app->cmds[i];
+        printf("%s: \t%s", cmd.name, cmd.help);
+        if (cmd.args_count != 0) {
+            printf(". Usage: %s", cmd.name);
+            for (size_t j = 0; j < app->cmds[i].args_count; j++) {
+                char *arg_type;
+                arg_type_t arg = cmd.args_spec[j];
+                switch (arg) {
+                    case CLI_TYPE_DOUBLE: arg_type = "double";
+                        break;
+                    case CLI_TYPE_INT: arg_type = "int";
+                        break;
+                    case CLI_TYPE_STRING: arg_type = "string";
+                        break;
+                    case CLI_TYPE_NONE: arg_type = "none(fot flags only)";
+                        break;
+                    default: arg_type = "unknown";
+                        break;
+                }
+                printf(" <%s>", arg_type);
+            }
+        }
+        printf("\n");
+    }
 }
 
-static void cmd_load(Table *table, const char *args) {
-    if (!args || strlen(args) == 0) {
-        printf("Usage: load <file>\n");
-        return;
-    }
+void cmd_load(cli_app_t *app, cli_result_t *result) {
+    Table *table = app->context;
+    const char *args = result->pos_args[0].as.s;
     TableLoadFileResult res = table_load_from_file(table, args);
     if (res.status == TABLE_OK) {
         printf("Loaded %zu pairs from '%s'\n", res.loaded, args);
@@ -31,11 +45,9 @@ static void cmd_load(Table *table, const char *args) {
     }
 }
 
-static void cmd_load_keys(Table *table, const char *args) {
-    if (!args || strlen(args) == 0) {
-        printf("Usage: load-keys <file>\n");
-        return;
-    }
+void cmd_load_keys(cli_app_t *app, cli_result_t *result) {
+    Table *table = app->context;
+    const char *args = result->pos_args[0].as.s;
     TableLoadFileResult res = table_load_keys_interactive(table, args);
     if (res.status == TABLE_OK) {
         printf("Loaded %zu pairs from '%s'\n", res.loaded, args);
@@ -44,74 +56,39 @@ static void cmd_load_keys(Table *table, const char *args) {
     }
 }
 
-static void cmd_add(Table* table, const char* args) {
-    if (!args) {
-        printf("Usage: add <key> <value>\n");
-        return;
-    }
-
-    char* arg_copy = strdup(args);
-    if (!arg_copy) {
-        fprintf(stderr, "OOM\n");
-        return;
-    }
-
-    char* key = trim(arg_copy);
-    char* value_str = strchr(key, ' ');
-
-    if (!value_str) {
-        printf("Usage: add <key> <value>\n");
-        free(arg_copy);
-        return;
-    }
-
-    *value_str = '\0';
-    value_str = trim(value_str + 1);
-    errno = 0;
-    char* endptr;
-    long value = strtol(value_str, &endptr, 10);
-    if (errno == ERANGE || INT_MAX < value || value < INT_MIN) {
-        printf("Invalid number(must be between %d and %d\n", INT_MIN, INT_MAX);
-        free(key);
-        return;
-    }
-    if (*endptr != '\0') {
-        printf("Usage: add <key> <value>\n");
-        free(key);
-        return;
-    }
-    TableStatus res = table_insert(table, key, (int) value);
+void cmd_add(cli_app_t *app, cli_result_t *result) {
+    Table *table = app->context;
+    const char *key = result->pos_args[0].as.s;
+    int value = result->pos_args[1].as.i32;
+    TableStatus res = table_insert(table, key, value);
 
     if (res == TABLE_OK) {
-        printf("Set: %s = %d\n", key, (int) value);
+        printf("Set: %s = %d\n", key, value);
     } else {
         fprintf(stderr, "Err: %d\n", res);
     }
-
-    free(arg_copy);
 }
 
-static void cmd_find(const Table* table, const char* args) {
-    if (!args || strlen(args) == 0) {
-        printf("Usage: find <key>\n");
-        return;
-    }
+void cmd_find(cli_app_t *app, cli_result_t *result) {
+    Table *table = app->context;
+    const char *args = result->pos_args[0].as.s;
+    Vector_Item *result_vec = table_find(table, args);
 
-    Vector_Item* result = table_find((Table*)table, args);
-
-    if (result) {
-        for (size_t i = 0; i < result->len; i++) {
+    if (result_vec) {
+        for (size_t i = 0; i < result_vec->len; i++) {
             Item item;
-            get_vector_Item(result, i, &item);
-            printf("[%zu] %s -> %d\n", i+1, item.key, item.value);
+            get_vector_Item(result_vec, i, &item);
+            printf("[%zu] %s -> %d\n", i + 1, item.key, item.value);
         }
-        destroy_vector_Item(result, false);
+        destroy_vector_Item(result_vec, false);
     } else {
         printf("Segfault\n");
     }
 }
 
-static void cmd_sort(Table* table) {
+void cmd_sort(cli_app_t *app, cli_result_t *result) {
+    UNUSED(result);
+    Table *table = app->context;
     TableStatus res = table_sort(table);
     if (res == TABLE_OK) {
         printf("Sorted\n");
@@ -120,99 +97,65 @@ static void cmd_sort(Table* table) {
     }
 }
 
-static void cmd_print(const Table* table) {
+void cmd_print(cli_app_t *app, cli_result_t *result) {
+    UNUSED(result);
+
+    Table *table = app->context;
     printf("\n");
     table_print(table);
     printf("\n");
 }
 
-static void cmd_clear(Table* table) {
+void cmd_clear(cli_app_t *app, cli_result_t *result) {
+    UNUSED(result);
+
+    Table *table = app->context;
     table_clear(table);
     printf("Cleared\n");
 }
 
-static int execute_command(Table* table, char* input) {
-    char* cmd = trim(input);
-    if (strlen(cmd) == 0) return 0;
+void exit_handler(cli_app_t *app, cli_result_t *result) {
+    UNUSED(result);
 
-    char* args = strchr(cmd, ' ');
-    if (args) {
-        *args = '\0';
-        args = trim(args + 1);
-    }
-
-    if (strcmp(cmd, "help") == 0) {
-        print_help();
-        return 0;
-    }
-
-    if (strcmp(cmd, "load") == 0) {
-        cmd_load(table, args);
-        return 0;
-    }
-
-    if (strcmp(cmd, "load-keys") == 0) {
-        cmd_load_keys(table, args);
-        return 0;
-    }
-
-    if (strcmp(cmd, "add") == 0) {
-        cmd_add(table, args);
-        return 0;
-    }
-
-    if (strcmp(cmd, "find") == 0) {
-        cmd_find(table, args);
-        return 0;
-    }
-
-    if (strcmp(cmd, "sort") == 0) {
-        cmd_sort(table);
-        return 0;
-    }
-
-    if (strcmp(cmd, "print") == 0) {
-        cmd_print(table);
-        return 0;
-    }
-
-    if (strcmp(cmd, "clear") == 0) {
-        cmd_clear(table);
-        return 0;
-    }
-
-    if (strcmp(cmd, "exit") == 0) {
-        return 1;
-    }
-
-    printf("Unknown cmd: '%s'. Enter 'help'\n", cmd);
-    return 0;
+    app->running = false;
 }
 
+static arg_type_t spec_one_str[] = {CLI_TYPE_STRING};
+static arg_type_t spec_str_int[] = {CLI_TYPE_STRING, CLI_TYPE_INT};
+
+static cli_cmd_t commands[] = {
+    {.name = "help", .help = "Show this message", .handler = handle_help},
+    {.name = "exit", .help = "Exit the program", .handler = exit_handler},
+    {.name = "load", .help = "Load from file", .handler = cmd_load, .args_count = 1, .args_spec = spec_one_str},
+    {
+        .name = "load-keys", .help = "Load keys only", .handler = cmd_load_keys, .args_count = 1,
+        .args_spec = spec_one_str
+    },
+    {.name = "add", .help = "Add key-value", .handler = cmd_add, .args_count = 2, .args_spec = spec_str_int},
+    {.name = "find", .help = "Find by key", .handler = cmd_find, .args_count = 1, .args_spec = spec_one_str},
+    {.name = "print", .help = "Print table", .handler = cmd_print},
+    {.name = "clear", .help = "Clear table", .handler = cmd_clear},
+    {.name = "sort", .help = "Sort table", .handler = cmd_sort},
+};
+
 int main(void) {
-    Table* table = table_init(8);
+    Table *table = table_init(8);
     if (unlikely(!table)) {
         fprintf(stderr, "Are you running this on a potato?");
         return 1;
     }
-    printf("Help\n");
-    char buffer[4096];
-    int exit_flag = 0;
 
-    while (!exit_flag) {
-        printf("> ");
-        fflush(stdout);
-        fflush(stderr);
+    size_t argc = sizeof(commands) / sizeof(cli_cmd_t);
 
-        if (!fgets(buffer, sizeof(buffer), stdin)) {
-            printf("\n");
-            break;
-        }
-
-        buffer[strcspn(buffer, "\n")] = '\0';
-
-        exit_flag = execute_command(table, buffer);
+    printf("Type 'help'\n");
+    cli_app_t *app = cli_app_init(table, commands, argc, NULL);
+    if (unlikely(!app)) {
+        fprintf(stderr, "Are you running this on a potato?");
+        table_destroy(table);
+        return 1;
     }
+    cli_app_run(app);
     table_destroy(table);
+    cli_app_destroy(app);
     return 0;
 }

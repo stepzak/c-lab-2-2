@@ -9,6 +9,8 @@ endif()
 
 set(CMAKE_C_FLAGS_RELEASE "-O3 -flto -march=native")
 
+add_subdirectory(external/c_cli_lib)
+
 add_executable(c_lab_sorts src/main.c
         src/bisort.c
         include/bisort.h
@@ -21,4 +23,7 @@ add_executable(c_lab_sorts src/main.c
         include/table.h
         src/table.c
         include/helpers.h
-        src/helpers.c)
+        src/helpers.c
+        external/c_cli_lib/include/cli/cli.h)
+
+target_link_libraries(c_lab_sorts PRIVATE c_cli_lib)
